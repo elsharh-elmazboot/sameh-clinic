@@ -107,6 +107,11 @@
   .save:active{transform:translateY(1px);box-shadow:0 2px 0 #0a5c34}
   .cancel{width:100%;margin-top:8px;background:#eef4f0;color:#3d4f45;font-weight:700;padding:13px;border-radius:13px}
   .err{color:#b42318;font-size:14px;font-weight:700;margin-top:10px;display:none}
+  .delete-question{margin:0 0 14px;font-weight:700;font-size:16px}
+  .delete-timer{text-align:center;background:#fff7f7;color:#b42318;border:1px solid #f4c7c7;border-radius:14px;padding:14px;margin-top:10px;font-weight:700}
+  .delete-number{display:block;font-size:42px;line-height:1.15;font-weight:900}
+  .delete-confirm{width:100%;margin-top:16px;background:#b42318;color:#fff;font-weight:800;font-size:17px;padding:15px;border-radius:13px}
+  .delete-confirm:active{transform:translateY(1px)}
   /* totals */
   .totbox{background:#0e7a45;color:#fff;border-radius:14px;padding:16px;text-align:center}
   .totbox .lbl{font-size:14px;opacity:.9}
@@ -169,6 +174,20 @@
   </div>
 </div>
 
+<!-- delete confirmation -->
+<div class="overlay" id="deleteOverlay" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+  <div class="sheet">
+    <h2><span id="deleteTitle">تأكيد حذف المريض</span></h2>
+    <p class="delete-question" id="deleteQuestion">هل أنت متأكد أنك عايز تحذف؟</p>
+    <div class="delete-timer" id="deleteTimer" style="display:none" aria-live="polite">
+      <span class="delete-number" id="deleteSeconds">٥</span>
+      <span>ثواني قبل الحذف</span>
+    </div>
+    <button class="delete-confirm" id="deleteConfirm">حذف</button>
+    <button class="cancel" id="deleteCancel">إلغاء</button>
+  </div>
+</div>
+
 <!-- totals -->
 <div class="overlay" id="totOverlay">
   <div class="sheet">
@@ -201,6 +220,8 @@
   var todayKey = keyOf(new Date());
   var curKey = todayKey;
   var editingId = null;
+  var pendingDelete = null;
+  var deleteCountdownTimer = null;
 
   var AR_DAYS = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
   var AR_MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
@@ -344,10 +365,50 @@
     var p = null;
     for (var i=0;i<arr.length;i++){ if (arr[i].id === id) p = arr[i]; }
     if (!p) return;
-    if (!confirm("تحذف " + (p.name || "المريض") + " من صفحة اليوم ده؟")) return;
-    db[curKey] = arr.filter(function(x){ return x.id !== id; });
-    save();
-    render();
+    pendingDelete = { id: id, dayKey: curKey };
+    $("deleteQuestion").style.display = "block";
+    $("deleteTimer").style.display = "none";
+    $("deleteConfirm").style.display = "block";
+    $("deleteOverlay").classList.add("on");
+  }
+
+  function confirmDelete(){
+    if (!pendingDelete || deleteCountdownTimer !== null) return;
+    $("deleteQuestion").style.display = "none";
+    $("deleteConfirm").style.display = "none";
+    $("deleteTimer").style.display = "block";
+    var remaining = 5;
+    var numerals = ["٠","١","٢","٣","٤","٥"];
+    $("deleteSeconds").textContent = numerals[remaining];
+    deleteCountdownTimer = setInterval(function(){
+      remaining--;
+      if (remaining <= 0){
+        clearInterval(deleteCountdownTimer);
+        deleteCountdownTimer = null;
+        var target = pendingDelete;
+        pendingDelete = null;
+        $("deleteOverlay").classList.remove("on");
+        if (!target) return;
+        var current = listOf(target.dayKey);
+        db[target.dayKey] = current.filter(function(x){ return x.id !== target.id; });
+        save();
+        render();
+        return;
+      }
+      $("deleteSeconds").textContent = numerals[remaining];
+    }, 1000);
+  }
+
+  function cancelDelete(){
+    if (deleteCountdownTimer !== null){
+      clearInterval(deleteCountdownTimer);
+      deleteCountdownTimer = null;
+    }
+    pendingDelete = null;
+    $("deleteOverlay").classList.remove("on");
+    $("deleteQuestion").style.display = "block";
+    $("deleteTimer").style.display = "none";
+    $("deleteConfirm").style.display = "block";
   }
 
   /* ---------- totals ---------- */
@@ -419,6 +480,11 @@
     if (e.key === "Escape"){ closeForm(); $("totOverlay").classList.remove("on"); }
     if (e.key === "Enter" && $("formOverlay").classList.contains("on")){ saveForm(); }
   });
+
+  $("deleteConfirm").onclick = confirmDelete;
+  $("deleteCancel").onclick = cancelDelete;
+  $("deleteOverlay").onclick = function(e){ if (e.target === this) cancelDelete(); };
+  document.addEventListener("keydown", function(e){ if (e.key === "Escape") cancelDelete(); });
 
   render();
 })();
